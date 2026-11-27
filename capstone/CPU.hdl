@@ -1,0 +1,47 @@
+// Hack CPU
+CHIP CPU {
+    IN  inM[16],
+        instruction[16],
+        reset;
+    OUT outM[16],
+        writeM,
+        addressM[15],
+        pc[15];
+
+    PARTS:
+    // instruction[15] = 0 -> A-instruction, 1 -> C-instruction
+    Not(in=instruction[15], out=isA);
+
+    // A register: loads a constant (A-instruction) or the ALU output (d1)
+    Mux16(a=instruction, b=aluOut, sel=instruction[15], out=aIn);
+    And(a=instruction[15], b=instruction[5], out=cToA);
+    Or(a=isA, b=cToA, out=loadA);
+    ARegister(in=aIn, load=loadA, out=aOut, out[0..14]=addressM);
+
+    // D register (d2)
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=dOut);
+
+    // ALU second input: A or M (a-bit)
+    Mux16(a=aOut, b=inM, sel=instruction[12], out=amOut);
+    ALU(x=dOut, y=amOut,
+        zx=instruction[11], nx=instruction[10],
+        zy=instruction[9],  ny=instruction[8],
+        f=instruction[7],   no=instruction[6],
+        out=aluOut, out=outM, zr=zr, ng=ng);
+
+    // write memory (d3)
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // jump logic: j1 = <0, j2 = =0, j3 = >0
+    Or(a=zr, b=ng, out=zrOrNg);
+    Not(in=zrOrNg, out=pos);
+    And(a=instruction[2], b=ng,  out=jlt);
+    And(a=instruction[1], b=zr,  out=jeq);
+    And(a=instruction[0], b=pos, out=jgt);
+    Or(a=jlt, b=jeq, out=jle);
+    Or(a=jle, b=jgt, out=jumpCond);
+    And(a=instruction[15], b=jumpCond, out=doJump);
+
+    PC(in=aOut, load=doJump, inc=true, reset=reset, out[0..14]=pc);
+}
